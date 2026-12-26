@@ -12,6 +12,7 @@ const DEFAULT_SETTINGS = {
   colorLeave: '#e67e22',     colorLeaveBg: '#fef5e7',
   colorHoliday: '#e74c3c',   colorHolidayBg: '#fdedec',
   labelWork: '💼 工作',      labelLeave: '🏥 请假',     labelHoliday: '🎉 放假',
+  labelHalf: '🌗 半天',
   weekStart: 0,
   fontSize: 'normal',
   showNotePreview: true,
@@ -21,6 +22,9 @@ const DEFAULT_SETTINGS = {
   autoSelectDefault: true,
   monthlySalary: 4000,        // 默认月薪（兜底）
   monthlySalaries: {},         // {"2026-07": 5000, "2026-08": 4500} 各月独立月薪
+  socialSecurityMonthly: 530.26,    // 每月社保扣款
+  socialSecurityStartMonth: '2026-09', // 从这个月起扣社保，之前（实习期）不扣
+  paidHolidayDaysPerMonth: 4,      // 每月带薪放假（公休）天数，放假不扣工资
   autoLaunch: true
 };
 let settings = { ...DEFAULT_SETTINGS };
@@ -71,7 +75,8 @@ function cacheDOM() {
     'tagButtons','settingsModal',
     'userSelect','btnManageUsers','userModal','btnCloseUserModal','userList','newUserName','btnAddUser',
     'btnViewMonth','btnViewYear',
-    'salaryMonthly','salaryArea','salaryWorkDays','salaryAmount','salaryTotalDays','salaryPeriodLabel','calcFormula'
+    'salaryMonthly','salaryArea','salaryWorkDays','salaryAmount','salaryTotalDays','salaryPeriodLabel','calcFormula',
+    'salaryGross','salaryInsurance','salaryResultLabel'
   ];
   ids.forEach(id => els[id] = $(id));
 }
@@ -465,6 +470,7 @@ function renderCell(date, day, isOtherMonth, todayStr) {
 
   if (record) {
     if (record.type === 'work') labelHtml = `<span class="day-label">${settings.labelWork}</span>`;
+    else if (record.type === 'half') labelHtml = `<span class="day-label">${settings.labelHalf || '🌗 半天'}</span>`;
     else if (record.type === 'leave') labelHtml = `<span class="day-label">${settings.labelLeave}</span>`;
     else if (record.type === 'holiday') labelHtml = `<span class="day-label">${settings.labelHoliday}</span>`;
 
@@ -510,21 +516,22 @@ function renderYearView() {
   let html = '<div class="year-cards">';
   for (let m = 0; m < 12; m++) {
     const prefix = `${currentYear}-${String(m+1).padStart(2,'0')}`;
-    let workCount = 0, leaveCount = 0, holidayCount = 0, noteCount = 0;
+    let workCount = 0, halfCount = 0, leaveCount = 0, holidayCount = 0, noteCount = 0;
     for (const [date, record] of Object.entries(getUserRecords())) {
       if (date.startsWith(prefix)) {
         if (record.type === 'work') workCount++;
+        else if (record.type === 'half') halfCount++;
         else if (record.type === 'leave') leaveCount++;
         else if (record.type === 'holiday') holidayCount++;
         if (record.note && record.note.trim()) noteCount++;
       }
     }
-    const total = workCount + leaveCount + holidayCount;
+    const workDays = workCount + halfCount * 0.5;
     const daysInMonth = new Date(currentYear, m+1, 0).getDate();
 
     // 颜色条
     const totalBars = daysInMonth || 1;
-    const wPct = Math.round(workCount / totalBars * 100);
+    const wPct = Math.round(workDays / totalBars * 100);
     const lPct = Math.round(leaveCount / totalBars * 100);
     const hPct = Math.round(holidayCount / totalBars * 100);
 
@@ -535,13 +542,14 @@ function renderYearView() {
         <span class="year-card-days">${daysInMonth}天</span>
       </div>
       <div class="year-card-bar">
-        <div class="bar-seg bar-work" style="flex:${wPct || 0.1}" title="工作 ${workCount}天"></div>
+        <div class="bar-seg bar-work" style="flex:${wPct || 0.1}" title="出勤折合 ${Payroll.formatDays(workDays)}天"></div>
         <div class="bar-seg bar-leave" style="flex:${lPct || 0.1}" title="请假 ${leaveCount}天"></div>
         <div class="bar-seg bar-holiday" style="flex:${hPct || 0.1}" title="放假 ${holidayCount}天"></div>
         <div class="bar-seg bar-empty" style="flex:${Math.max(100-wPct-lPct-hPct, 1)}"></div>
       </div>
       <div class="year-card-stats">
-        <span style="color:${settings.colorWork}">💼${workCount}</span>
+        <span style="color:${settings.colorWork}">💼${Payroll.formatDays(workDays)}</span>
+        ${halfCount > 0 ? `<span style="color:var(--half-color)">🌗${halfCount}</span>` : ''}
         <span style="color:${settings.colorLeave}">🏥${leaveCount}</span>
         <span style="color:${settings.colorHoliday}">🎉${holidayCount}</span>
         ${noteCount > 0 ? `<span>📝${noteCount}</span>` : ''}
@@ -551,25 +559,30 @@ function renderYearView() {
   html += '</div>';
 
   // 年度汇总
-  let yWork=0, yLeave=0, yHoliday=0, yNote=0;
+  let yFullWork=0, yHalf=0, yLeave=0, yHoliday=0, yNote=0;
   const yPrefix = `${currentYear}-`;
   for (const [date, record] of Object.entries(getUserRecords())) {
     if (date.startsWith(yPrefix)) {
-      if (record.type === 'work') yWork++;
+      if (record.type === 'work') yFullWork++;
+      else if (record.type === 'half') yHalf++;
       else if (record.type === 'leave') yLeave++;
       else if (record.type === 'holiday') yHoliday++;
       if (record.note && record.note.trim()) yNote++;
     }
   }
-  const yAnnualSalary = calcYearSalary(yWork).annualExpected;
+  const yWork = yFullWork + yHalf * 0.5;
+  const yAnnual = calcYearSalary();
 
   html += `<div class="year-summary">
     <span>📅 ${currentYear}年 合计：</span>
-    <span style="color:${settings.colorWork};font-weight:700">💼 工作 ${yWork}天</span>
+    <span style="color:${settings.colorWork};font-weight:700">💼 出勤 ${Payroll.formatDays(yWork)}天</span>
+    ${yHalf > 0 ? `<span style="color:var(--half-color);font-weight:700">🌗 半天 ${yHalf}次</span>` : ''}
     <span style="color:${settings.colorLeave};font-weight:700">🏥 请假 ${yLeave}天</span>
     <span style="color:${settings.colorHoliday};font-weight:700">🎉 放假 ${yHoliday}天</span>
     <span>📝 备注 ${yNote}条</span>
-    <span style="color:var(--primary);font-weight:700">💰 年收入 ${yAnnualSalary.toFixed(2)} 元</span>
+    <span style="color:var(--primary);font-weight:700">💰 年应发 ${Payroll.formatMoney(yAnnual.annualGross)} 元</span>
+    <span style="color:var(--danger);font-weight:700">🛡 社保 ${Payroll.formatMoney(yAnnual.annualInsurance)} 元</span>
+    <span style="color:var(--primary);font-weight:700">💰 年实发 ${Payroll.formatMoney(yAnnual.annualNet)} 元</span>
   </div>`;
 
   els.yearView.innerHTML = html;
@@ -587,34 +600,40 @@ function renderYearView() {
 }
 
 function updateYearStats() {
-  let yWork=0, yLeave=0, yHoliday=0;
+  let yFullWork=0, yHalf=0, yLeave=0, yHoliday=0;
   const yPrefix = `${currentYear}-`;
   for (const [date, record] of Object.entries(getUserRecords())) {
     if (date.startsWith(yPrefix)) {
-      if (record.type === 'work') yWork++;
+      if (record.type === 'work') yFullWork++;
+      else if (record.type === 'half') yHalf++;
       else if (record.type === 'leave') yLeave++;
       else if (record.type === 'holiday') yHoliday++;
     }
   }
-  const total = yWork + yLeave + yHoliday;
-  const ySalary = calcYearSalary(yWork);
+  const yWork = yFullWork + yHalf * 0.5;
+  const total = yFullWork + yHalf + yLeave + yHoliday;
+  const ySalary = calcYearSalary();
   const isLeap = (currentYear % 4 === 0 && currentYear % 100 !== 0) || (currentYear % 400 === 0);
   const yearDays = isLeap ? 366 : 365;
 
   els.statsBar.innerHTML = `
     <span>📅 ${currentYear}年</span>
-    <span>💼 工作 <span class="stat-val" style="color:${settings.colorWork}">${yWork}</span> 天</span>
+    <span>💼 出勤 <span class="stat-val" style="color:${settings.colorWork}">${Payroll.formatDays(yWork)}</span> 天${yHalf > 0 ? `（含半天 ${yHalf} 次）` : ''}</span>
+    <span>📌 计薪 <span class="stat-val" style="color:var(--primary)">${Payroll.formatDays(ySalary.paidDays)}</span> 天</span>
     <span>🏥 请假 <span class="stat-val" style="color:${settings.colorLeave}">${yLeave}</span> 天</span>
     <span>🎉 放假 <span class="stat-val" style="color:${settings.colorHoliday}">${yHoliday}</span> 天</span>
     <span>📝 已记录 <span class="stat-val">${total}</span> 天</span>
-    <span>💰 年收入预期 <span class="stat-val" style="color:var(--primary)">${ySalary.annualExpected.toFixed(2)}</span> 元</span>
+    <span>💰 年实发 <span class="stat-val" style="color:var(--primary)">${Payroll.formatMoney(ySalary.annualNet)}</span> 元</span>
   `;
 
   // 更新计算器（年度数据）
-  if (els.salaryWorkDays) els.salaryWorkDays.textContent = yWork;
+  if (els.salaryWorkDays) els.salaryWorkDays.textContent = Payroll.formatDays(ySalary.paidDays);
   if (els.salaryTotalDays) els.salaryTotalDays.textContent = yearDays;
   if (els.salaryPeriodLabel) els.salaryPeriodLabel.textContent = '本年';
-  if (els.salaryAmount) els.salaryAmount.textContent = '¥ ' + ySalary.annualExpected.toFixed(2);
+  if (els.salaryGross) els.salaryGross.textContent = '¥ ' + Payroll.formatMoney(ySalary.annualGross);
+  if (els.salaryInsurance) els.salaryInsurance.textContent = ySalary.annualInsurance > 0 ? '− ¥ ' + Payroll.formatMoney(ySalary.annualInsurance) : '¥ 0.00';
+  if (els.salaryAmount) els.salaryAmount.textContent = '¥ ' + Payroll.formatMoney(ySalary.annualNet);
+  if (els.salaryResultLabel) els.salaryResultLabel.textContent = '年度实发工资';
 }
 
 // ===== 工资计算 =====
@@ -633,77 +652,66 @@ function getCurrentMonthSalary() {
   return getMonthlySalary(currentYear, currentMonth);
 }
 
-function calcSalary(workDays, totalDays) {
-  const salary = getCurrentMonthSalary();
-  if (totalDays <= 0) return { daily: 0, amount: 0 };
-  const daily = Math.round(salary / totalDays * 100) / 100;
-  const amount = Math.round(daily * workDays * 100) / 100;
-  return { daily, amount };
-}
-
-function calcYearSalary(workDays) {
-  // 年收入 = 累加本年各个有记录月份的实发工资（月薪 × 该月工作天数 ÷ 该月总天数）
-  const monthStats = {}; // { "2026-07": { workDays, totalDays, salary } }
-  for (const [date, record] of Object.entries(getUserRecords())) {
-    if (!date.startsWith(`${currentYear}-`)) continue;
-    const m = date.substring(0, 7); // "2026-07"
-    if (!monthStats[m]) {
-      const monthNum = parseInt(m.split('-')[1]);
-      monthStats[m] = {
-        workDays: 0,
-        totalDays: new Date(currentYear, monthNum, 0).getDate(),
-        salary: getMonthlySalary(currentYear, monthNum)
-      };
-    }
-    if (record.type === 'work') monthStats[m].workDays++;
-  }
-  let annualExpected = 0;
-  for (const info of Object.values(monthStats)) {
-    if (info.totalDays > 0 && info.workDays > 0) {
-      annualExpected += Math.round(info.salary * info.workDays / info.totalDays * 100) / 100;
-    }
-  }
-  const isLeap = (currentYear % 4 === 0 && currentYear % 100 !== 0) || (currentYear % 400 === 0);
-  const yearDays = isLeap ? 366 : 365;
-  const daily = annualExpected > 0 ? Math.round(annualExpected / yearDays * 100) / 100 : 0;
-  const amount = Math.round(daily * workDays * 100) / 100;
-  return { daily, amount, annualExpected };
+function calcYearSalary() {
+  // 年实发 = 各月（应发 − 社保）之和；起缴月份之前（实习期）不扣社保
+  return Payroll.calcYearPay(getUserRecords(), currentYear, settings, getMonthlySalary);
 }
 
 // ===== 月统计 =====
 function updateStats() {
-  let workCount = 0, leaveCount = 0, holidayCount = 0;
+  let fullWorkCount = 0, halfCount = 0, leaveCount = 0, holidayCount = 0;
   const prefix = `${currentYear}-${String(currentMonth).padStart(2, '0')}`;
+  const monthRecords = [];
   for (const [date, record] of Object.entries(getUserRecords())) {
     if (date.startsWith(prefix)) {
-      if (record.type === 'work') workCount++;
+      monthRecords.push(record);
+      if (record.type === 'work') fullWorkCount++;
+      else if (record.type === 'half') halfCount++;
       else if (record.type === 'leave') leaveCount++;
       else if (record.type === 'holiday') holidayCount++;
     }
   }
-  const total = workCount + leaveCount + holidayCount;
+  // 实际出勤折算：工作 1 天、半天 0.5 天、请假/放假 0 天（仅用于出勤统计）
+  const workDays = fullWorkCount + halfCount * 0.5;
+  // 计薪天数：工作 1 天、半天 0.5 天、带薪放假 1 天（每月最多 4 天，可设置）、请假 0 天
+  const paidDays = Payroll.paidDaysForMonth(monthRecords, settings);
+  const total = fullWorkCount + halfCount + leaveCount + holidayCount;
   const allDays = new Date(currentYear, currentMonth, 0).getDate();
-  const salaryInfo = calcSalary(workCount, allDays);
 
   els.statsBar.innerHTML = `
     <span>👤 <span class="stat-val">${escHtml(currentUser)}</span></span>
     <span>📅 本月共 <span class="stat-val">${allDays}</span> 天</span>
-    <span>💼 工作 <span class="stat-val" style="color:${settings.colorWork}">${workCount}</span> 天</span>
+    <span>💼 出勤 <span class="stat-val" style="color:${settings.colorWork}">${Payroll.formatDays(workDays)}</span> 天${halfCount > 0 ? `（含半天 ${halfCount} 次）` : ''}</span>
+    <span>📌 计薪 <span class="stat-val" style="color:var(--primary)">${Payroll.formatDays(paidDays)}</span> 天</span>
     <span>🏥 请假 <span class="stat-val" style="color:${settings.colorLeave}">${leaveCount}</span> 天</span>
     <span>🎉 放假 <span class="stat-val" style="color:${settings.colorHoliday}">${holidayCount}</span> 天</span>
     <span>📝 已记录 <span class="stat-val">${total}</span> 天</span>
   `;
 
   // 更新计算器 —— 直接从输入框取值
-  const curSalary = parseFloat(els.salaryMonthly?.value) || getCurrentMonthSalary();
-  const amount = Math.round(curSalary * workCount / allDays * 100) / 100;
-  if (els.salaryWorkDays) els.salaryWorkDays.textContent = workCount;
+  const inputSalary = parseFloat(els.salaryMonthly?.value);
+  const curSalary = Number.isFinite(inputSalary) ? inputSalary : getCurrentMonthSalary();
+  const pay = Payroll.calcMonthlyPay(paidDays, allDays, curSalary, currentYear, currentMonth, settings);
+  if (els.salaryWorkDays) els.salaryWorkDays.textContent = Payroll.formatDays(paidDays);
   if (els.salaryTotalDays) els.salaryTotalDays.textContent = allDays;
-  if (els.salaryAmount) els.salaryAmount.textContent = '¥ ' + amount.toFixed(2);
-  if (els.calcFormula) els.calcFormula.textContent =
-    `实发 = (${workCount} ÷ ${allDays}) × ${curSalary}`;
+  if (els.salaryGross) els.salaryGross.textContent = '¥ ' + Payroll.formatMoney(pay.gross);
+  if (els.salaryInsurance) els.salaryInsurance.textContent = pay.socialSecurity > 0 ? '− ¥ ' + Payroll.formatMoney(pay.socialSecurity) : '¥ 0.00';
+  if (els.salaryAmount) els.salaryAmount.textContent = '¥ ' + Payroll.formatMoney(pay.net);
+  if (els.calcFormula) {
+    const base = `应发 = (${Payroll.formatDays(paidDays)} ÷ ${allDays}) × ${curSalary} = ${Payroll.formatMoney(pay.gross)}`;
+    let tail;
+    if (pay.socialSecurity > 0) {
+      tail = `；实发 = ${Payroll.formatMoney(pay.gross)} − ${Payroll.formatMoney(pay.socialSecurity)} = ${Payroll.formatMoney(pay.net)}`;
+    } else if (paidDays > 0) {
+      tail = '；该月不扣社保，实发 = 应发';
+    } else {
+      tail = '；实发 = 0.00';
+    }
+    els.calcFormula.textContent = base + tail + (holidayCount > 0 ? '（计薪天数含带薪放假）' : '');
+  }
   // 恢复"本月"文本
   if (els.salaryPeriodLabel) els.salaryPeriodLabel.textContent = '本月';
+  if (els.salaryResultLabel) els.salaryResultLabel.textContent = '实发工资';
 }
 
 // ===== 编辑弹窗 =====
@@ -717,7 +725,7 @@ function openModal(dateStr) {
 
   // 高亮已选类型
   els.tagButtons.querySelectorAll('.tag-btn').forEach(btn => {
-    btn.classList.remove('selected-work', 'selected-leave', 'selected-holiday');
+    btn.classList.remove('selected-work', 'selected-half', 'selected-leave', 'selected-holiday');
     if (btn.dataset.type === record.type) {
       btn.classList.add(`selected-${record.type}`);
     }
@@ -740,7 +748,7 @@ function closeModal() {
 function selectType(type) {
   els.selectedType.value = type;
   els.tagButtons.querySelectorAll('.tag-btn').forEach(btn => {
-    btn.classList.remove('selected-work', 'selected-leave', 'selected-holiday');
+    btn.classList.remove('selected-work', 'selected-half', 'selected-leave', 'selected-holiday');
     if (btn.dataset.type === type) {
       btn.classList.add(`selected-${type}`);
     }
@@ -787,6 +795,9 @@ function openSettings() {
   $('defaultType').value = settings.defaultType;
   $('autoSelectDefault').checked = settings.autoSelectDefault;
   $('monthlySalary').value = settings.monthlySalary || 4000;
+  $('socialSecurityMonthly').value = settings.socialSecurityMonthly ?? 530.26;
+  $('socialSecurityStartMonth').value = settings.socialSecurityStartMonth || '';
+  $('paidHolidayDaysPerMonth').value = settings.paidHolidayDaysPerMonth ?? 4;
   $('autoLaunch').checked = settings.autoLaunch !== false;
 
   // 高亮当前主题
@@ -826,6 +837,16 @@ async function saveSettings() {
   settings.defaultType = $('defaultType').value;
   settings.autoSelectDefault = $('autoSelectDefault').checked;
   settings.monthlySalary = parseFloat($('monthlySalary').value) || 4000;
+  {
+    const ss = parseFloat($('socialSecurityMonthly').value);
+    settings.socialSecurityMonthly = Number.isFinite(ss) && ss >= 0 ? Payroll.roundMoney(ss) : 0;
+    settings.socialSecurityStartMonth = $('socialSecurityStartMonth').value || '';
+  }
+  {
+    const ph = parseFloat($('paidHolidayDaysPerMonth').value);
+    settings.paidHolidayDaysPerMonth = Number.isFinite(ph) && ph >= 0 ? ph : 4;
+  }
+  settings.labelHalf = settings.labelHalf || '🌗 半天';
   settings.autoLaunch = $('autoLaunch').checked;
 
   // 开机自启
@@ -906,11 +927,11 @@ async function importJSON(e) {
 
 async function exportExcel() {
   // 使用 SheetJS 生成 Excel
-  if (typeof XLSX === 'undefined') { alert('Excel 库未加载，请检查网络连接。'); return; }
+  if (typeof XLSX === 'undefined') { alert('Excel 组件未加载（renderer/vendor/xlsx.full.min.js 缺失），请重新安装应用。'); return; }
 
   // 一张表：导出当前月份所有打卡人的记录
   const rows = [['姓名', '日期', '类型', '备注']];
-  const typeNames = { work: '工作', leave: '请假', holiday: '放假' };
+  const typeNames = { work: '工作', half: '半天（计0.5天）', leave: '请假', holiday: '放假' };
   const prefix = `${currentYear}-${String(currentMonth).padStart(2, '0')}-`;
 
   const users = Object.keys(records).sort();

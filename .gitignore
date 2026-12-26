@@ -9,3 +9,6 @@ dist/
 
 # tooling
 .codewhale/
+
+# local backups (personal data and previous app builds)
+backup/

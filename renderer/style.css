@@ -16,6 +16,8 @@
   --leave-bg: #fef5e7;
   --holiday-color: #e74c3c;
   --holiday-bg: #fdedec;
+  --half-color: #16a085;
+  --half-bg: #e8f8f5;
   --today-ring: #4f6ef7;
   --shadow: 0 2px 8px rgba(0,0,0,0.08);
   --radius: 10px;
@@ -81,6 +83,7 @@ body {
 .dot-work { background: var(--work-color); }
 .dot-leave { background: var(--leave-color); }
 .dot-holiday { background: var(--holiday-color); }
+.dot-half { background: var(--half-color); }
 .dot-note { background: none; border: 2px solid #9b59b6; width: 6px; height: 6px; }
 
 /* ===== 星期头 ===== */
@@ -122,6 +125,7 @@ body {
 .calendar-cell.work .day-label { background: var(--work-bg); color: var(--work-color); }
 .calendar-cell.leave .day-label { background: var(--leave-bg); color: var(--leave-color); }
 .calendar-cell.holiday .day-label { background: var(--holiday-bg); color: var(--holiday-color); }
+.calendar-cell.half .day-label { background: var(--half-bg); color: var(--half-color); }
 .calendar-cell.weekend .day-num { color: #e74c3c; }
 
 /* ===== 年视图 ===== */
@@ -142,6 +146,7 @@ body {
 .bar-work { background: var(--work-color); }
 .bar-leave { background: var(--leave-color); }
 .bar-holiday { background: var(--holiday-color); }
+.bar-half { background: var(--half-color); }
 .bar-empty { background: #e8eaed; }
 .year-card-stats { display: flex; gap: 10px; font-size: 12px; color: var(--text-secondary); }
 
@@ -152,7 +157,7 @@ body {
 
 /* ===== 统计栏 ===== */
 .stats-bar { text-align: center; padding: 14px 0 8px; font-size: 13px; color: var(--text-secondary); }
-.stats-bar span { margin: 0 8px; }
+.stats-bar span { margin: 0 8px; white-space: nowrap; }
 .stats-bar .stat-val { font-weight: 700; font-size: 15px; }
 
 /* ===== 弹窗 ===== */
@@ -191,6 +196,7 @@ body {
 .tag-btn.selected-work,.tag-btn.selected-work:hover { border-color: var(--work-color); background: var(--work-bg); color: var(--work-color); }
 .tag-btn.selected-leave,.tag-btn.selected-leave:hover { border-color: var(--leave-color); background: var(--leave-bg); color: var(--leave-color); }
 .tag-btn.selected-holiday,.tag-btn.selected-holiday:hover { border-color: var(--holiday-color); background: var(--holiday-bg); color: var(--holiday-color); }
+.tag-btn.selected-half,.tag-btn.selected-half:hover { border-color: var(--half-color); background: var(--half-bg); color: var(--half-color); }
 
 textarea {
   width: 100%; border: 1px solid var(--border); border-radius: 8px;
@@ -260,6 +266,12 @@ textarea:focus { border-color: var(--primary); }
   outline: none; width: 60px; text-align: center;
 }
 .setting-row input[type="number"]:focus { border-color: var(--primary); }
+.setting-row input[type="month"] {
+  padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+  font-size: var(--fs); font-family: inherit; background: var(--card-bg); color: var(--text);
+  outline: none;
+}
+.setting-row input[type="month"]:focus { border-color: var(--primary); }
 
 /* ===== 工资计算器 ===== */
 .calc-card {
@@ -292,6 +304,9 @@ textarea:focus { border-color: var(--primary); }
 }
 .calc-val {
   font-size: 18px; font-weight: 700; color: var(--text); min-width: 30px; text-align: center;
+}
+.calc-money {
+  margin-left: auto; font-size: 16px; font-weight: 700; color: var(--text);
 }
 .calc-formula {
   text-align: center; font-size: 13px; color: var(--text-secondary);

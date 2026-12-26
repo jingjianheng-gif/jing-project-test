@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>工作记录本</title>
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- SheetJS 本地内置，离线可用（xlsx 0.18.5，来源 https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js，Apache-2.0） -->
+  <script src="vendor/xlsx.full.min.js"></script>
 </head>
 <body>
   <div class="app-container">
@@ -50,6 +51,7 @@
       <span class="legend-item"><span class="dot dot-work"></span> 工作</span>
       <span class="legend-item"><span class="dot dot-leave"></span> 请假</span>
       <span class="legend-item"><span class="dot dot-holiday"></span> 放假</span>
+      <span class="legend-item"><span class="dot dot-half"></span> 半天（计0.5天）</span>
       <span class="legend-item"><span class="dot dot-note"></span> 备注</span>
     </div>
 
@@ -76,14 +78,22 @@
         <span class="calc-unit">元</span>
       </div>
       <div class="calc-row">
-        <label>工作天数</label>
+        <label>计薪天数</label>
         <span class="calc-val" id="salaryWorkDays">0</span>
         <span class="calc-unit">天 （<span id="salaryPeriodLabel">本月</span>共 <span id="salaryTotalDays">31</span> 天）</span>
       </div>
-      <div class="calc-formula" id="calcFormula">实发 = (0 ÷ 31) × 4000</div>
+      <div class="calc-row">
+        <label>应发工资</label>
+        <span class="calc-money" id="salaryGross">¥ 0.00</span>
+      </div>
+      <div class="calc-row">
+        <label>社保扣款</label>
+        <span class="calc-money" id="salaryInsurance">− ¥ 0.00</span>
+      </div>
+      <div class="calc-formula" id="calcFormula">应发 = (0 ÷ 31) × 4000；实发 = 应发 − 社保</div>
       <button id="btnRefreshSalary" class="calc-btn">💰 计算</button>
       <div class="calc-result">
-        <span class="calc-result-label">实发工资</span>
+        <span class="calc-result-label" id="salaryResultLabel">实发工资</span>
         <span class="calc-result-val" id="salaryAmount">¥ 0.00</span>
       </div>
     </div>
@@ -101,6 +111,7 @@
           <label>标记类型：</label>
           <div class="tag-buttons" id="tagButtons">
             <button class="tag-btn tag-work" data-type="work">💼 工作</button>
+            <button class="tag-btn tag-half" data-type="half">🌗 半天</button>
             <button class="tag-btn tag-leave" data-type="leave">🏥 请假</button>
             <button class="tag-btn tag-holiday" data-type="holiday">🎉 放假</button>
           </div>
@@ -222,8 +233,22 @@
             <label>默认月薪（元）</label>
             <input type="number" id="monthlySalary" value="4000" min="0" max="999999" step="100" style="width:100px">
           </div>
+          <div class="setting-row">
+            <label>每月社保（元）</label>
+            <input type="number" id="socialSecurityMonthly" value="530.26" min="0" max="99999" step="0.01" style="width:100px">
+          </div>
+          <div class="setting-row">
+            <label>开始扣社保月份</label>
+            <input type="month" id="socialSecurityStartMonth" value="2026-09">
+          </div>
+          <div class="setting-row">
+            <label>每月带薪放假（公休）天数</label>
+            <input type="number" id="paidHolidayDaysPerMonth" value="4" min="0" max="31" step="1" style="width:100px">
+          </div>
           <p style="font-size:11px;color:var(--text-secondary);margin-top:4px">
-            新月份未单独设置时的兜底月薪。在日历底部的工资卡片中可以为每个月单独设置月薪。
+            新月份未单独设置时的兜底月薪。在日历底部的工资卡片中可以为每个月单独设置月薪。<br>
+            应发 = 月薪 × 计薪天数 ÷ 当月自然天数；实发 = 应发 − 社保。<br>
+            计薪天数：工作 1 天、请假半天 0.5 天、放假（公休/休班）1 天（每月最多按上方带薪天数计，放假不扣工资）、请假 0 天。开始扣社保月份之前（实习期）不扣社保。
           </p>
         </div>
 
@@ -244,6 +269,7 @@
             <select id="defaultType">
               <option value="">无</option>
               <option value="work">工作</option>
+              <option value="half">半天（计0.5天）</option>
               <option value="leave">请假</option>
               <option value="holiday">放假</option>
             </select>
@@ -281,6 +307,7 @@
     </div>
   </div>
 
+  <script src="payroll.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
